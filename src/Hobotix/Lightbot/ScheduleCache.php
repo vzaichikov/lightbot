@@ -67,7 +67,7 @@ final class ScheduleCache
         try {
             $previous = $this->read($config, $now);
             try {
-                $url = 'https://raw.githubusercontent.com/Baskerville42/outage-data-ua/main/data/' . $config['region'] . '.json';
+                $url = 'https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/' . $config['region'] . '.json';
                 $raw = $this->fetch !== null ? ($this->fetch)($url) : self::fetch($url);
                 $snapshot = ['data' => Schedule::normalize($raw, $config['region'], $config['group']),
                     'checked_at' => $now->getTimestamp(), 'error' => null];

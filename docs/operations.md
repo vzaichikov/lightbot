@@ -47,7 +47,7 @@ The poller persists each update offset **before** processing. Delivery is delibe
 
 ## Data and message semantics
 
-The source is DTEK via `Baskerville42/outage-data-ua` on GitHub. Published daily `fact.data` is used; weekly presets never stand in for an unpublished day. Hourly states are interpreted as half-hours. Kyiv DST, gaps, midnight and possible-outage states are handled explicitly. Cache data older than 20 minutes, collector errors or timestamps more than one minute ahead suppress confident forecasts.
+The source is DTEK via `uapowerguardkit/outage-data-ua` on GitHub. The repository moved from `Baskerville42`; direct file URLs must use the new owner. Published daily `fact.data` is used; weekly presets never stand in for an unpublished day. Hourly states are interpreted as half-hours. Kyiv DST, gaps, midnight and possible-outage states are handled explicitly. Cache data older than 20 minutes, collector errors or timestamps more than one minute ahead suppress confident forecasts.
 
 If observed OFF contradicts planned ON, the bot says the return time is unknown. An OFF-to-possible boundary and an unpublished tomorrow are never reported as confirmed restoration times. An all-ON published day differs from unavailable data. Missing data generates an honest morning digest once; this release does not send later schedule-change corrections.
 
