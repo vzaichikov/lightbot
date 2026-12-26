@@ -33,9 +33,21 @@ final class ScheduleVerification
 
     private static function timestamp(string $value, DateTimeImmutable $now): int
     {
-        $time = DateTimeImmutable::createFromFormat('!d.m.Y H:i:s', $value, new DateTimeZone('Europe/Kyiv'));
+        $zone = new DateTimeZone('Europe/Kyiv');
+        $time = DateTimeImmutable::createFromFormat('!d.m.Y H:i:s', $value, $zone);
         if ($time === false || $time->format('d.m.Y H:i:s') !== $value) {
             throw new \UnexpectedValueException('Invalid verification timestamp');
+        }
+        // The report has no UTC offset; either occurrence of a repeated hour is ambiguous.
+        $candidates = [];
+        foreach ($zone->getTransitions($time->getTimestamp() - 86400, $time->getTimestamp() + 86400) as $transition) {
+            $epoch = $time->getTimestamp() + $time->getOffset() - $transition['offset'];
+            if ((new DateTimeImmutable('@' . $epoch))->setTimezone($zone)->format('d.m.Y H:i:s') === $value) {
+                $candidates[$epoch] = true;
+            }
+        }
+        if (count($candidates) !== 1) {
+            throw new \UnexpectedValueException('Ambiguous verification timestamp');
         }
         $age = $now->getTimestamp() - $time->getTimestamp();
         if ($age > 1200 || $age < -60) {

@@ -72,6 +72,14 @@ test('successful verification of another region cannot refresh a failed region',
  throws(fn() => ScheduleVerification::parse($report, 'kyiv-region', at('2026-11-10 12:00:15')));
 });
 
+test('repeated Kyiv clock-hour timestamps cannot revive verification in the second occurrence', function() {
+ $report = str_replace(['10.11.2026 12:00:10', '10.11.2026 12:00:00', '10.11.2026 12:00:02'],
+  ['25.10.2026 03:10:10', '25.10.2026 03:10:00', '25.10.2026 03:10:02'], verificationReport());
+ foreach (['2026-10-25T03:10:15+03:00', '2026-10-25T03:10:15+02:00'] as $now) {
+  throws(fn() => ScheduleVerification::parse($report, 'kyiv-region', new DateTimeImmutable($now)));
+ }
+});
+
 test('new local fetches cannot extend expired upstream verification', function() {
  $urls = [];
  $cache = new ScheduleCache(new RuntimeStore(tempdir()), fn() => feed(), verificationTransport(verificationReport(), $urls));
