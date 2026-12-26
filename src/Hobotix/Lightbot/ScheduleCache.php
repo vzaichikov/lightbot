@@ -6,7 +6,8 @@ use DateTimeImmutable;
 
 final class ScheduleCache
 {
-    public function __construct(private RuntimeStore $store, private ?\Closure $fetch = null) {}
+    public function __construct(private RuntimeStore $store, private ?\Closure $fetch = null,
+        private ?\Closure $fetchText = null) {}
 
     private function key(array $config): string
     {
@@ -25,6 +26,7 @@ final class ScheduleCache
                 || !is_array($snapshot['data']['slots'] ?? null)
                 || !is_int($snapshot['data']['feed_updated_at'] ?? null)
                 || !is_bool($snapshot['data']['collector_ok'] ?? null)
+                || (array_key_exists('verified_at', $snapshot) && !is_int($snapshot['verified_at']))
                 || ($snapshot['data']['region'] ?? null) !== $config['region']
                 || ($snapshot['data']['group'] ?? null) !== $config['group']) {
                 return self::unavailable();
@@ -52,8 +54,9 @@ final class ScheduleCache
     private function freshness(array $snapshot, DateTimeImmutable $now): array
     {
         $updated = $snapshot['data']['feed_updated_at'] ?? 0;
-        $age = $now->getTimestamp() - $updated;
-        $snapshot['stale'] = !empty($snapshot['error']) || empty($snapshot['data']['collector_ok']) || $age > 1200 || $age < -60;
+        $age = $now->getTimestamp() - ($snapshot['verified_at'] ?? $updated);
+        $snapshot['stale'] = !empty($snapshot['error']) || empty($snapshot['data']['collector_ok'])
+            || $age > 1200 || $age < -60 || $updated > $now->getTimestamp() + 60;
         return $snapshot;
     }
 
@@ -71,6 +74,9 @@ final class ScheduleCache
                 $raw = $this->fetch !== null ? ($this->fetch)($url) : self::fetch($url);
                 $snapshot = ['data' => Schedule::normalize($raw, $config['region'], $config['group']),
                     'checked_at' => $now->getTimestamp(), 'error' => null];
+                if ($snapshot['data']['collector_ok'] && $now->getTimestamp() - $snapshot['data']['feed_updated_at'] > 1200) {
+                    $snapshot = $this->verified($config, $now);
+                }
             } catch (\Throwable $e) {
                 $snapshot = $previous;
                 $snapshot['error'] = 'refresh_failed';
@@ -85,6 +91,29 @@ final class ScheduleCache
     }
 
     private static function fetch(string $url): array
+    {
+        return json_decode(self::fetchText($url), true, 64, JSON_THROW_ON_ERROR);
+    }
+
+    private function verified(array $config, DateTimeImmutable $now): array
+    {
+        $read = $this->fetchText ?? self::fetchText(...);
+        $ref = json_decode($read('https://api.github.com/repos/uapowerguardkit/outage-data-ua/git/ref/heads/main'), true, 64, JSON_THROW_ON_ERROR);
+        $revision = $ref['object']['sha'] ?? null;
+        if (($ref['object']['type'] ?? null) !== 'commit' || !is_string($revision)
+            || !preg_match('/\A[a-f0-9]{40}\z/', $revision)) {
+            throw new \UnexpectedValueException('Invalid schedule revision');
+        }
+        $base = 'https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/' . $revision;
+        $url = $base . '/data/' . $config['region'] . '.json';
+        $raw = $this->fetch !== null ? ($this->fetch)($url) : self::fetch($url);
+        $data = Schedule::normalize($raw, $config['region'], $config['group']);
+        $verifiedAt = ScheduleVerification::parse($read($base . '/STATUS.md'), $config['region'], $now);
+        return ['data' => $data, 'checked_at' => $now->getTimestamp(), 'verified_at' => $verifiedAt,
+            'revision' => $revision, 'error' => null];
+    }
+
+    private static function fetchText(string $url): string
     {
         $body = '';
         $ch = curl_init($url);
@@ -106,6 +135,6 @@ final class ScheduleCache
         if ($ok === false || $status !== 200) {
             throw new \RuntimeException('Schedule fetch failed');
         }
-        return json_decode($body, true, 64, JSON_THROW_ON_ERROR);
+        return $body;
     }
 }
