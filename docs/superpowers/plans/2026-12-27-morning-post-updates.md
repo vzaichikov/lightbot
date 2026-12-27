@@ -61,6 +61,6 @@ Files: schedule.php; docs/operations.md.
 - Transport regression failed before edit() existed, then passed with same-message rich/basic editing. Daily reconciliation failed before message IDs were saved, then passed through the real cache/composer/client with only HTTP replaced.
 - Ruling: keep refresh read-only with respect to Telegram and introduce sync instead of changing refresh side effects; this preserves existing operational inspection workflows.
 - CLI sync failed with exit 2 before registration, then succeeded with isolated runtime/configuration and real public source reads, with Telegram disabled. HTTP failure/retry behavior is covered at the client boundary in isolated tests.
-- The full suite currently passes 88 tests, including interrupted receipt persistence and a plan reverting after an uncertain edit.
+- The full suite currently passes 89 tests, including interrupted receipt persistence and a plan reverting after an uncertain edit.
 - Review found that a later rejected edit could erase uncertainty about an earlier applied edit. A regression reproduced uncertain B, rejected C, then incorrectly skipped reverted A; preserve remote uncertainty until a confirmed successful edit.
-- Ruling: Hobotix's basic-group user-history ID cannot be adopted directly. Recover its bot-side ID through the known morning post's callback while preserving polling state; the supergroup ID for Charmpole is already portable.
+- Ruling: Hobotix's basic-group user-history ID cannot be adopted directly. A read-only bot-owned lookup verified message 4282 against its exact timestamp, sender and group; the supergroup ID 235 for Charmpole is portable. Both existing posts can be adopted without sending replacements.
