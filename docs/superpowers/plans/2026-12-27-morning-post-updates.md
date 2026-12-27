@@ -31,9 +31,9 @@ Files: src/Hobotix/Lightbot/TelegramClient.php; tests/telegram.php.
 
 Interface: edit(string token, string chat, int messageId, array message, string format = 'rich'): array, returning the existing delivery status shape plus actual format.
 
-- [ ] Add failing tests for rich/basic editing, preserved inline controls, same-message fallback, not-modified success, uncertain results, definite rejection and invalid targets.
-- [ ] Implement editMessageText transport; fallback only on definite unsupported-rich rejection; never use a send method for edits.
-- [ ] Run php tests/telegram.php and commit the transport/tests.
+- [x] Add failing tests for rich/basic editing, preserved inline controls, same-message fallback, not-modified success, uncertain results, definite rejection and invalid targets.
+- [x] Implement editMessageText transport; fallback only on definite unsupported-rich rejection; never use a send method for edits.
+- [x] Run php tests/telegram.php and commit the transport/tests.
 
 ## Task 2: Persisted daily reconciliation
 
@@ -41,17 +41,24 @@ Files: src/Hobotix/Lightbot/MorningDigest.php; src/Hobotix/Lightbot/MessageCompo
 
 Interfaces: MorningDigest::update(array domains, DateTimeImmutable now): array reads cached schedules only. Existing run saves message_id, format, target and plan_hash after initial delivery.
 
-- [ ] Add failing tests: after-noon plan change edits the original ID; unchanged, heartbeat and tomorrow-only changes skip; unavailable morning recovers; stale/unpublished plans skip; midnight/date, locks, target changes and corrupt/legacy receipts fail closed; uncertain/interrupted edits retry without sending; retry_after and domain isolation hold.
-- [ ] Implement semantic day hashing, persistent edit intent/results and bounded backoff; keep a deterministic daily opener.
-- [ ] Run php tests/updates.php and the full suite, then commit.
+- [x] Add failing tests: after-noon plan change edits the original ID; unchanged, heartbeat and tomorrow-only changes skip; unavailable morning recovers; stale/unpublished plans skip; midnight/date, locks, target changes and corrupt/legacy receipts fail closed; uncertain/interrupted edits retry without sending; retry_after and domain isolation hold.
+- [x] Implement semantic day hashing, persistent edit intent/results and bounded backoff; keep a deterministic daily opener.
+- [x] Run php tests/updates.php and the full suite, then commit.
 
 ## Task 3: Scheduling and deployment
 
 Files: schedule.php; docs/operations.md.
 
-- [ ] Add sync to refresh caches then call update with the current Kyiv time; retain refresh/status behavior and structured outcomes.
-- [ ] Verify the sync entry point with isolated configuration and fake HTTP boundaries; run the full suite and PHP lint.
+- [x] Add sync to refresh caches then call update with the current Kyiv time; retain refresh/status behavior and structured outcomes.
+- [x] Verify the sync entry point with isolated configuration and fake HTTP boundaries; run the full suite and PHP lint.
 - [ ] Request one whole-branch review and resolve blocking findings with regression tests.
 - [ ] Publish the reviewed commit to origin/master and deploy by pinned fast-forward from 713bcc4eda50aa50451a2dfc92b1d3404c7db4c6.
 - [ ] Back up/adopt today's verified morning IDs, preserving receipts and locks. Back up Hestia metadata and change only job 4 from refresh to sync.
 - [ ] Run sync, verify both edits and unchanged suppression, production tests/health, effective cron and worker reload. Update project memory and report release/checks.
+
+## Execution notes
+
+- Transport regression failed before edit() existed, then passed with same-message rich/basic editing. Daily reconciliation failed before message IDs were saved, then passed through the real cache/composer/client with only HTTP replaced.
+- Ruling: keep refresh read-only with respect to Telegram and introduce sync instead of changing refresh side effects; this preserves existing operational inspection workflows.
+- CLI sync failed with exit 2 before registration, then succeeded with isolated runtime/configuration and real public source reads, with Telegram disabled. HTTP failure/retry behavior is covered at the client boundary in isolated tests.
+- The full suite currently passes 88 tests, including interrupted receipt persistence and a plan reverting after an uncertain edit.

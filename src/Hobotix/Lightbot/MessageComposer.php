@@ -52,7 +52,7 @@ final class MessageComposer
         $openers = ($config['texts_block'] ?? '') === 'charmpole'
             ? ['Плануємо танці, а не цю їбану темряву.', 'Графік для пілона: де світло, а де пиздець.', 'Розминайтесь, дівчата. ДТЕК уже розімʼяв нам нерви.']
             : ['Ось коли розетки планують піти нахуй.', 'Ранковий план виживання. Кава, зарядка і матюки.', 'ДТЕК намалював день. Тримайте розклад цієї хуйні.'];
-        $opener = $openers[array_rand($openers)];
+        $opener = $openers[ord(hash('sha256', $domain . ':' . Schedule::local($now)->format('Y-m-d'), true)[0]) % count($openers)];
         $day = Schedule::day($snapshot, $now);
         $rich = '<h2>' . $title . '</h2><p>' . $opener . '</p>';
         $basic = '<b>' . $title . "</b>\n" . $opener . "\n\n";
