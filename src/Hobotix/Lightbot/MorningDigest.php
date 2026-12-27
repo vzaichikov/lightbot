@@ -123,7 +123,8 @@ final class MorningDigest
                 }
                 $hash = self::planHash($config, $snapshot, $now);
                 $pending = $state['update'] ?? null;
-                $mayHaveApplied = in_array($pending['status'] ?? '', ['editing', 'uncertain'], true);
+                $mayHaveApplied = ($pending['remote_uncertain'] ?? false)
+                    || in_array($pending['status'] ?? '', ['editing', 'uncertain'], true);
                 if (($state['plan_hash'] ?? null) === $hash && !$mayHaveApplied) {
                     $results[$domain] = 'unchanged';
                     continue;
@@ -135,7 +136,8 @@ final class MorningDigest
                 $attempts = ($pending['plan_hash'] ?? null) === $hash ? min(1000, $pending['attempts'] + 1) : 1;
                 $delay = min(3600, 300 * 2 ** min(4, $attempts - 1));
                 $state['update'] = ['status' => 'editing', 'plan_hash' => $hash, 'attempts' => $attempts,
-                    'attempted_at' => $now->getTimestamp(), 'next_attempt' => $now->getTimestamp() + $delay];
+                    'attempted_at' => $now->getTimestamp(), 'next_attempt' => $now->getTimestamp() + $delay,
+                    'remote_uncertain' => true];
                 $message = $this->composer->digest($domain, $config, $snapshot, $now);
                 $this->store->write($key, $state);
                 $started = hrtime(true);
@@ -143,6 +145,8 @@ final class MorningDigest
                     $state['message_id'], $message, $state['format']);
                 $respondedAt = $now->getTimestamp() + (int)ceil((hrtime(true) - $started) / 1000000000);
                 $state['update']['status'] = $delivery['status'];
+                $state['update']['remote_uncertain'] = $delivery['status'] !== 'sent'
+                    && ($mayHaveApplied || $delivery['status'] === 'uncertain');
                 $state['update']['code'] = $delivery['code'];
                 $state['update']['next_attempt'] = $respondedAt + max($delay, $delivery['retry_after']);
                 if ($delivery['status'] === 'sent') {
@@ -197,6 +201,7 @@ final class MorningDigest
             if (!is_array($edit) || !in_array($edit['status'] ?? null, ['editing', 'sent', 'uncertain', 'rejected'], true)
                 || !is_string($edit['plan_hash'] ?? null) || !preg_match('/\A[a-f0-9]{64}\z/', $edit['plan_hash'])
                 || !is_int($edit['attempts'] ?? null) || $edit['attempts'] < 1
+                || (array_key_exists('remote_uncertain', $edit) && !is_bool($edit['remote_uncertain']))
                 || !is_int($edit['next_attempt'] ?? null) || $edit['next_attempt'] < 0) {
                 throw new \UnexpectedValueException('Invalid digest edit');
             }

@@ -118,6 +118,28 @@ test('a reverted plan is restored after an uncertain edit may have reached Teleg
  eq($calls[2]['payload']['rich_message']['html'], $calls[0]['payload']['rich_message']['html']);
 });
 
+test('a later rejected edit cannot erase uncertainty about an earlier applied edit', function() {
+ $raw = feed(hours: [14 => 'no']); $calls = []; $edits = 0; $remote = '';
+ [$worker, $cache] = updateHarness($raw, $calls, function($method, $token, $payload) use (&$edits, &$remote) {
+  if ($method === 'editMessageText') {
+   ++$edits;
+   if ($edits === 2) return ['http' => 429, 'error' => false, 'body' => ['ok' => false, 'error_code' => 429]];
+   $remote = $payload['rich_message']['html'];
+   if ($edits === 1) return ['http' => 0, 'error' => true, 'body' => null];
+  } else { $remote = $payload['rich_message']['html']; }
+  return ['http' => 200, 'error' => false, 'body' => ['ok' => true, 'result' => ['message_id' => 123]]];
+ });
+ $worker->run(updateDomains(), at('2026-11-10 09:00'));
+ publishUpdate($cache, $raw, '14:00', [16 => 'no']);
+ eq($worker->update(updateDomains(), at('2026-11-10 14:00'))['one.example'], 'uncertain');
+ publishUpdate($cache, $raw, '14:06', [18 => 'no']);
+ eq($worker->update(updateDomains(), at('2026-11-10 14:06'))['one.example'], 'rejected');
+ publishUpdate($cache, $raw, '14:12', [14 => 'no']);
+ eq($worker->update(updateDomains(), at('2026-11-10 14:12'))['one.example'], 'updated');
+ eq($remote, $calls[0]['payload']['rich_message']['html']);
+ eq(array_column($calls, 'method'), ['sendRichMessage', 'editMessageText', 'editMessageText', 'editMessageText']);
+});
+
 test('updates cannot create missing posts or edit another date or destination', function() {
  $raw = feed(); $calls = []; [$worker, $cache, $store] = updateHarness($raw, $calls);
  eq($worker->update(updateDomains(), at('2026-11-10 08:59')), []);
