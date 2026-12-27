@@ -1,0 +1,57 @@
+# Automatic Morning Post Updates Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Automatically keep each morning DTEK post consistent with changes to its configured group's daily plan.
+
+**Architecture:** Persist message identity and a semantic daily-plan fingerprint in the existing delivery receipt. A new sync action refreshes source data and edits changed posts under the existing per-day lock; edits retry idempotently without creating replacement posts.
+
+**Tech Stack:** PHP 8.3+, cURL, existing Composer autoload and private JSON runtime state.
+
+**Spec:** docs/superpowers/specs/2026-12-27-morning-post-updates-design.md
+
+## Global Constraints
+
+- Preserve initial-send duplicate protection and fresh, fully published plan requirements.
+- Keep refresh/status free of Telegram delivery effects; introduce sync for automatic edits.
+- Use Hestia native CLI, scope changes to Lightbot, and preserve existing runtime data.
+- No new dependencies or database migration.
+
+## Review Focus
+
+- Interrupted edits retry the same message; interrupted initial sends never resend.
+- Changed bot/chat configuration cannot redirect an old receipt's edit.
+- Expired or unpublished plans cannot overwrite a valid post.
+- Heartbeat, random copy and tomorrow-only changes cannot cause repeated edits.
+- Legacy receipts and deleted messages cannot create replacement posts.
+
+## Task 1: Telegram edit transport
+
+Files: src/Hobotix/Lightbot/TelegramClient.php; tests/telegram.php.
+
+Interface: edit(string token, string chat, int messageId, array message, string format = 'rich'): array, returning the existing delivery status shape plus actual format.
+
+- [ ] Add failing tests for rich/basic editing, preserved inline controls, same-message fallback, not-modified success, uncertain results, definite rejection and invalid targets.
+- [ ] Implement editMessageText transport; fallback only on definite unsupported-rich rejection; never use a send method for edits.
+- [ ] Run php tests/telegram.php and commit the transport/tests.
+
+## Task 2: Persisted daily reconciliation
+
+Files: src/Hobotix/Lightbot/MorningDigest.php; src/Hobotix/Lightbot/MessageComposer.php; tests/updates.php; tests/run.php.
+
+Interfaces: MorningDigest::update(array domains, DateTimeImmutable now): array reads cached schedules only. Existing run saves message_id, format, target and plan_hash after initial delivery.
+
+- [ ] Add failing tests: after-noon plan change edits the original ID; unchanged, heartbeat and tomorrow-only changes skip; unavailable morning recovers; stale/unpublished plans skip; midnight/date, locks, target changes and corrupt/legacy receipts fail closed; uncertain/interrupted edits retry without sending; retry_after and domain isolation hold.
+- [ ] Implement semantic day hashing, persistent edit intent/results and bounded backoff; keep a deterministic daily opener.
+- [ ] Run php tests/updates.php and the full suite, then commit.
+
+## Task 3: Scheduling and deployment
+
+Files: schedule.php; docs/operations.md.
+
+- [ ] Add sync to refresh caches then call update with the current Kyiv time; retain refresh/status behavior and structured outcomes.
+- [ ] Verify the sync entry point with isolated configuration and fake HTTP boundaries; run the full suite and PHP lint.
+- [ ] Request one whole-branch review and resolve blocking findings with regression tests.
+- [ ] Publish the reviewed commit to origin/master and deploy by pinned fast-forward from 713bcc4eda50aa50451a2dfc92b1d3404c7db4c6.
+- [ ] Back up/adopt today's verified morning IDs, preserving receipts and locks. Back up Hestia metadata and change only job 4 from refresh to sync.
+- [ ] Run sync, verify both edits and unchanged suppression, production tests/health, effective cron and worker reload. Update project memory and report release/checks.
