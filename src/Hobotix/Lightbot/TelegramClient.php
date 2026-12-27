@@ -41,6 +41,43 @@ final class TelegramClient
         return ['status' => 'uncertain', 'code' => 'transport_or_invalid_response', 'retry_after' => 0];
     }
 
+    /** Edits are idempotent: retries always target this message, never send a replacement. */
+    public function edit(string $token, string $chat, int $messageId, array $message, string $format = 'rich'): array
+    {
+        if ($token === '' || $chat === '' || $messageId < 1 || !in_array($format, ['rich', 'basic'], true)) {
+            return ['status' => 'rejected', 'code' => 'invalid_target', 'retry_after' => 0];
+        }
+        $target = ['chat_id' => $chat, 'message_id' => $messageId];
+        $options = isset($message['reply_markup']) ? ['reply_markup' => $message['reply_markup']] : [];
+        $content = $format === 'rich' ? ['rich_message' => ['html' => $message['rich']]]
+            : ['text' => $message['basic'], 'parse_mode' => 'HTML', 'link_preview_options' => ['is_disabled' => true]];
+        $response = $this->call('editMessageText', $token, $target + $content + $options);
+        $body = $response['body'] ?? null;
+        $description = strtolower(is_string($body['description'] ?? null) ? $body['description'] : '');
+        if ($format === 'rich' && empty($response['error']) && ($body['ok'] ?? null) === false
+            && in_array($response['http'], [400, 404], true)
+            && ((str_contains($description, 'rich message') && str_contains($description, 'not supported'))
+                || str_contains($description, 'unsupported start tag'))) {
+            $format = 'basic';
+            $response = $this->call('editMessageText', $token, $target + ['text' => $message['basic'],
+                'parse_mode' => 'HTML', 'link_preview_options' => ['is_disabled' => true]] + $options);
+        }
+        $body = $response['body'] ?? null;
+        $description = strtolower(is_string($body['description'] ?? null) ? $body['description'] : '');
+        $unchanged = empty($response['error']) && $response['http'] === 400 && ($body['ok'] ?? null) === false
+            && str_contains($description, 'message is not modified');
+        if ($unchanged || (empty($response['error']) && $response['http'] === 200 && ($body['ok'] ?? null) === true
+            && ($body['result']['message_id'] ?? null) === $messageId)) {
+            return ['status' => 'sent', 'code' => $unchanged ? 'not_modified' : 'ok', 'retry_after' => 0,
+                'message_id' => $messageId, 'method' => 'editMessageText', 'format' => $format];
+        }
+        if (empty($response['error']) && ($body['ok'] ?? null) === false && $response['http'] < 500) {
+            return ['status' => 'rejected', 'code' => (string)($body['error_code'] ?? $response['http']),
+                'retry_after' => max(0, (int)($body['parameters']['retry_after'] ?? 0))];
+        }
+        return ['status' => 'uncertain', 'code' => 'transport_or_invalid_response', 'retry_after' => 0];
+    }
+
     public function answerCallback(string $token, string $id, string $text): void
     {
         $this->call('answerCallbackQuery', $token, ['callback_query_id' => $id, 'text' => $text, 'cache_time' => 0]);
