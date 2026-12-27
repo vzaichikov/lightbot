@@ -20,13 +20,25 @@ timedatectl show --property=Timezone --value
 The production server timezone was verified as Europe/Kyiv. Preserve the existing minute monitoring entry and every unrelated/suspended entry. Add these only if absent:
 
 ```sh
-sudo /usr/local/hestia/bin/v-add-cron-job hobotix '*/5' '*' '*' '*' '*' 'php /home/hobotix/web/light.hobotix.dev/public_html/schedule.php refresh'
+sudo /usr/local/hestia/bin/v-add-cron-job hobotix '*/5' '*' '*' '*' '*' 'php /home/hobotix/web/light.hobotix.dev/public_html/schedule.php sync'
 sudo /usr/local/hestia/bin/v-add-cron-job hobotix '*/5' '9-11' '*' '*' '*' 'php /home/hobotix/web/light.hobotix.dev/public_html/schedule.php morning'
 ```
 
 The digest starts at **09:00 Europe/Kyiv**. The 09:00–11:55 window allows catch-up after downtime and up to three definite-rejection attempts, respecting Telegram retry_after. The worker also gates by Kyiv time internally. If the server timezone changes, update Hestia hours to match or run the worker every five minutes all day and retain its internal gate. Install no recurring tasks on development or Windows.
 
-`run.php` holds a nonblocking lock across probing and confirming transitions. Event messages read the existing cache only; DTEK fetches cannot delay monitoring. The refresh job fetches each configured region/group with bounded HTTPS requests. The morning worker refreshes before its digest.
+`run.php` holds a nonblocking lock across probing and confirming transitions. Event messages read the existing cache only; DTEK fetches cannot delay monitoring. The sync job fetches each configured region/group with bounded HTTPS requests, then reconciles today's tracked morning posts. The morning worker refreshes before its initial digest.
+
+For an existing installation, replace only the matching refresh job through Hestia. Production uses job 4; inspect its current definition and back up Hestia metadata first:
+
+```sh
+sudo /usr/local/hestia/bin/v-change-cron-job hobotix 4 '*/5' '*' '*' '*' '*' 'php /home/hobotix/web/light.hobotix.dev/public_html/schedule.php sync'
+```
+
+The sync worker edits the original morning post when that group's current-day outage or possible-outage intervals change. It runs after 09:00 until Kyiv midnight and can replace an initially unavailable digest once a fresh, complete daily plan appears. Freshness-only updates, source timestamps, random copy and tomorrow-only changes do not trigger edits. A stale/unpublished source leaves the last valid post intact. Refresh buttons and `/dtek` continue to request separate on-demand digests.
+
+Initial delivery receipts now save `message_id`, `format`, destination fingerprint and `plan_hash`. Edits persist their own intent and outcome under the same day lock. Retrying an uncertain/interrupted edit is safe because it targets the same message; delays grow from five minutes to one hour, respecting `retry_after`. Definite unsupported-rich errors may fall back to basic HTML on the same message. Deleted, untracked or mismatched-target posts are never replaced by a new send. A corrupt state fails closed, and one domain's failure does not block another. The daily opener stays stable across edits.
+
+Legacy sent receipts without message IDs report `untracked`. To adopt one, an operator must first verify the exact message ID, bot, chat and Kyiv date from Telegram history, back up its private receipt, and add `message_id`, `format` and the destination `target` fingerprint under its day lock. Leave `plan_hash` absent for a one-time synchronization; do not alter uncertain initial-send records or guess IDs. Preserve all delivery records and lock files.
 
 ## On-demand DTEK button
 
@@ -51,13 +63,13 @@ The source is DTEK via `uapowerguardkit/outage-data-ua` on GitHub. The repositor
 
 Upstream preserves the JSON timestamp when a schedule is unchanged. If that timestamp is older than 20 minutes, Lightbot resolves the current upstream revision and reads both the region JSON and `STATUS.md` from that exact revision. A successful row for that region and a report timestamp within 20 minutes establish freshness; failed, missing, malformed or expired verification keeps the data stale. Offset-free timestamps in Kyiv's repeated clock hour are rejected as ambiguous. The verification time is saved in the private cache and expires independently of local downloads. A fresh JSON timestamp retains the existing fast path. All requests retain verified TLS and the same byte/time limits; the verification path uses at most four requests per region. Monitoring notifications still read cache only.
 
-If observed OFF contradicts planned ON, the bot says the return time is unknown. An OFF-to-possible boundary and an unpublished tomorrow are never reported as confirmed restoration times. An all-ON published day differs from unavailable data. Missing data generates an honest morning digest once; this release does not send later schedule-change corrections.
+If observed OFF contradicts planned ON, the bot says the return time is unknown. An OFF-to-possible boundary and an unpublished tomorrow are never reported as confirmed restoration times. An all-ON published day differs from unavailable data. Missing data generates an honest morning digest once; sync later corrects that same post when a fresh daily plan becomes available.
 
 Telegram sends native rich HTML with a basic HTML fallback only after an explicit unsupported-rich-format rejection. Arbitrary CSS/HTML widgets are not used: current production widgets are private-chat only, while these destinations are groups. TLS verification, request timeouts and API `ok` checks are enabled. Logs and receipts omit bot tokens and raw Telegram errors.
 
 ## Delivery limits
 
-Morning delivery writes intent before dispatch and the outcome afterward under a domain/date lock. Sent, uncertain or interrupted sends are never automatically repeated. This favors avoiding duplicates over recovering a potentially lost message after a timeout. There is no promise of exactly-once delivery across network/process failures. Malformed delivery records fail closed; investigate them before restoring a known backup. A missing/stale schedule digest still counts as that day's digest.
+Morning delivery writes intent before dispatch and the outcome afterward under a domain/date lock. Sent, uncertain or interrupted initial sends are never automatically repeated. This favors avoiding duplicates over recovering a potentially lost initial message after a timeout. Edits retry idempotently against a known message ID. There is no promise of exactly-once delivery across network/process failures. Malformed delivery records fail closed; investigate them before restoring a known backup. A missing/stale schedule digest still counts as that day's initial post and can be updated in place after recovery.
 
 Event delivery retains the previous ordering: send, then confirm the transition in MySQL. Notification failure does not block recording or the next domain. The pre-existing crash window between a successful Telegram send and database commit remains; event messages have no durable outbox/retry queue. Three consecutive matching changed observations confirm a change for each domain; initialization remains silent. Returning to the confirmed state resets the pending count. At one check per minute, confirmation occurs about two minutes after the first changed observation.
 
@@ -76,6 +88,8 @@ Browser preview typography is approximate; Telegram controls actual rendering. R
 php schedule.php refresh
 php schedule.php status
 ```
+
+`php schedule.php sync` additionally edits tracked morning posts and is the five-minute production action. It must not be used for read-only inspection.
 
 The explicitly requested release verification is **one combined message per group**, with labelled ON/OFF examples and today's freshly retrieved real DTEK plan. It starts with the owner's required greeting. It never changes measured state. Require a fresh, fully published day before sending:
 
